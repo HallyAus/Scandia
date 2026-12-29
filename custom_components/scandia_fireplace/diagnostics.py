@@ -13,10 +13,18 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
 from . import ScandiaConfigEntry
-from .const import CONF_DEVICE_ID, CONF_MODE, CONF_TOKEN_INFO
+from .const import CONF_DEVICE_ID, CONF_HOST, CONF_MODE, CONF_TOKEN_INFO
 from .coordinator import ScandiaCloudCoordinator, TokenListener, build_manager
 
-TO_REDACT = {"token_info", "terminal_id", "user_code", "uid", "local_key"}
+TO_REDACT = {
+    CONF_DEVICE_ID,
+    CONF_HOST,
+    CONF_TOKEN_INFO,
+    "terminal_id",
+    "user_code",
+    "uid",
+    "local_key",
+}
 
 
 async def async_get_config_entry_diagnostics(
