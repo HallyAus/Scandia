@@ -49,6 +49,9 @@ _LOGGER = logging.getLogger(__name__)
 
 CLOUD_INTERVAL = timedelta(seconds=60)
 LOCAL_INTERVAL = timedelta(seconds=30)
+RECOVERY_STATE = f"{DOMAIN}_recovery"
+RECOVERY_INITIAL = 60
+RECOVERY_MAX = 900
 
 # How long to wait after writing before polling the device to confirm. Tuya
 # boards need a moment before their reported state catches up with a command;
@@ -318,7 +321,6 @@ class ScandiaLocalCoordinator(ScandiaBaseCoordinator):
         super().__init__(hass, entry, LOCAL_INTERVAL)
         self._device = self._new_device()
         self._device.set_socketPersistent(True)
-        self._recover_attempted = False
 
     def _new_device(self) -> tinytuya.Device:
         device = _make_local_device(
@@ -337,26 +339,26 @@ class ScandiaLocalCoordinator(ScandiaBaseCoordinator):
         return data["dps"]
 
     async def _async_update_data(self) -> dict[str, Any]:
+        # A failed first refresh recreates the coordinator on the next setup.
+        # Keep only the per-entry deadline and delay across those attempts.
+        recovery = self.hass.data.setdefault(RECOVERY_STATE, {})
+        entry_id = self.entry.entry_id
         try:
             data = await self.hass.async_add_executor_job(self._status)
         except Exception as first_err:  # noqa: BLE001
-            # A dropped connection usually means the fireplace moved to a new
-            # DHCP IP, or its local key changed after re-pairing. Re-discover
-            # the IP on the LAN and refresh the key from the cloud once, then
-            # retry before giving up.
-            if not self._recover_attempted and await self._async_recover():
-                self._recover_attempted = True
-                try:
-                    data = await self.hass.async_add_executor_job(self._status)
-                except Exception as retry_err:  # noqa: BLE001
-                    raise UpdateFailed(
-                        f"Error communicating with fireplace: {retry_err}"
-                    ) from retry_err
-            else:
-                raise UpdateFailed(
-                    f"Error communicating with fireplace: {first_err}"
-                ) from first_err
-        self._recover_attempted = False
+            now = self.hass.loop.time()
+            deadline, delay = recovery.get(entry_id, (0.0, RECOVERY_INITIAL))
+            changed = False
+            if now >= deadline:
+                recovery[entry_id] = (now + delay, min(delay * 2, RECOVERY_MAX))
+                changed = await self._async_recover()
+            if not changed:
+                raise UpdateFailed("Could not read fireplace status") from first_err
+            try:
+                data = await self.hass.async_add_executor_job(self._status)
+            except Exception as retry_err:  # noqa: BLE001
+                raise UpdateFailed("Could not read fireplace status") from retry_err
+        recovery.pop(entry_id, None)
         return data
 
     async def _async_recover(self) -> bool:
