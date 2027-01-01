@@ -15,7 +15,7 @@ from tuya_sharing import (
 )
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -194,8 +194,19 @@ class TokenListener(SharingTokenListener):
         """Save a refreshed token (no-op during the transient setup flow)."""
         if self.entry is None:
             return
+        self.hass.add_job(self._async_save_token, dict(token_info))
+
+    @callback
+    def _async_save_token(self, token_info: dict[str, Any]) -> None:
+        """Merge the refresh on the HA loop if the entry is still registered."""
+        entry = self.entry
+        if (
+            entry is None
+            or self.hass.config_entries.async_get_entry(entry.entry_id) is not entry
+        ):
+            return
         self.hass.config_entries.async_update_entry(
-            self.entry, data={**self.entry.data, CONF_TOKEN_INFO: token_info}
+            entry, data={**entry.data, CONF_TOKEN_INFO: token_info}
         )
 
 
