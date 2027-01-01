@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant
 
 from .const import CONF_MODE, DOMAIN, MODE_CLOUD, PLATFORMS
 from .coordinator import (
+    RECOVERY_STATE,
     DeviceListener,
     ScandiaBaseCoordinator,
     ScandiaCloudCoordinator,
@@ -72,6 +73,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ScandiaConfigEntry) -> 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ScandiaConfigEntry) -> None:
     """Revoke the cloud session when the integration is removed."""
+    hass.data.get(RECOVERY_STATE, {}).pop(entry.entry_id, None)
     if not entry.data.get("token_info"):
         return
     manager = build_manager(entry, TokenListener(hass, entry))
